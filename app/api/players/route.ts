@@ -10,17 +10,18 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const db = getDb();
-  const season = db
-    .prepare('SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1')
-    .get() as { id: number } | undefined;
-
+  const seasonResult = await db.execute({
+    sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+    args: [],
+  });
+  const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
   if (!season) return NextResponse.json([]);
 
-  const players = db
-    .prepare('SELECT * FROM players WHERE season_id = ? ORDER BY name ASC')
-    .all(season.id);
-
-  return NextResponse.json(players);
+  const result = await db.execute({
+    sql: 'SELECT * FROM players WHERE season_id = ? ORDER BY name ASC',
+    args: [season.id],
+  });
+  return NextResponse.json(result.rows);
 }
 
 export async function POST(req: NextRequest) {
@@ -30,14 +31,17 @@ export async function POST(req: NextRequest) {
   if (!name?.trim()) return NextResponse.json({ error: 'Name required' }, { status: 400 });
 
   const db = getDb();
-  const season = db
-    .prepare('SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1')
-    .get() as { id: number } | undefined;
+  const seasonResult = await db.execute({
+    sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+    args: [],
+  });
+  const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
   if (!season) return NextResponse.json({ error: 'No active season' }, { status: 400 });
 
-  const result = db
-    .prepare('INSERT INTO players (name, active, is_sub, season_id) VALUES (?, 1, ?, ?)')
-    .run(name.trim(), isSub ? 1 : 0, season.id);
+  const result = await db.execute({
+    sql: 'INSERT INTO players (name, active, is_sub, season_id) VALUES (?, 1, ?, ?)',
+    args: [name.trim(), isSub ? 1 : 0, season.id],
+  });
 
-  return NextResponse.json({ id: result.lastInsertRowid, name: name.trim(), isSub: !!isSub });
+  return NextResponse.json({ id: Number(result.lastInsertRowid), name: name.trim(), isSub: !!isSub });
 }

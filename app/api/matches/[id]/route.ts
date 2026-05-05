@@ -3,7 +3,6 @@ import { getDb } from '@/lib/db';
 import { buildLeaderboard } from '@/lib/scoring';
 import { generateCourtMatch } from '@/lib/matchmaking';
 
-// No auth required for score entry — per-court links are publicly accessible
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
   const { scoreA, scoreB } = await req.json();
 
@@ -22,34 +21,34 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
   const db = getDb();
 
-  // Fetch match info before updating (need session_id + court for auto-generation)
-  const match = db
-    .prepare('SELECT id, session_id, court FROM matches WHERE id = ?')
-    .get(params.id) as { id: number; session_id: number; court: number } | undefined;
-
+  const matchResult = await db.execute({
+    sql: 'SELECT id, session_id, court FROM matches WHERE id = ?',
+    args: [params.id],
+  });
+  const match = matchResult.rows[0] as unknown as { id: number; session_id: number; court: number } | undefined;
   if (!match) return NextResponse.json({ error: 'Match not found' }, { status: 404 });
 
-  // Save the score
-  db.prepare(
-    `UPDATE matches SET score_a = ?, score_b = ?, status = 'completed' WHERE id = ?`
-  ).run(scoreA, scoreB, params.id);
+  await db.execute({
+    sql: `UPDATE matches SET score_a = ?, score_b = ?, status = 'completed' WHERE id = ?`,
+    args: [scoreA, scoreB, params.id],
+  });
 
-  // ── Auto-generate the next match for this court ──────────────────────────
-  const session = db
-    .prepare('SELECT season_id, status FROM sessions WHERE id = ?')
-    .get(match.session_id) as { season_id: number; status: string } | undefined;
+  const sessionResult = await db.execute({
+    sql: 'SELECT season_id, status FROM sessions WHERE id = ?',
+    args: [match.session_id],
+  });
+  const session = sessionResult.rows[0] as unknown as { season_id: number; status: string } | undefined;
 
-  if (session && session.status === 'active') {
-    // Build present-player list with rankings
-    const presentRows = db
-      .prepare(
-        `SELECT p.id, p.name FROM players p
-         JOIN attendance a ON a.player_id = p.id
-         WHERE a.session_id = ? AND a.present = 1`
-      )
-      .all(match.session_id) as { id: number; name: string }[];
+  if (session?.status === 'active') {
+    const presentResult = await db.execute({
+      sql: `SELECT p.id, p.name FROM players p
+            JOIN attendance a ON a.player_id = p.id
+            WHERE a.session_id = ? AND a.present = 1`,
+      args: [match.session_id],
+    });
+    const presentRows = presentResult.rows as unknown as { id: number; name: string }[];
 
-    const leaderboard = buildLeaderboard(session.season_id);
+    const leaderboard = await buildLeaderboard(session.season_id);
     const rankMap = new Map(leaderboard.map((r) => [r.playerId, r.rank]));
     const players = presentRows.map((p) => ({
       id: p.id,
@@ -57,39 +56,29 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       rank: rankMap.get(p.id) ?? 9999,
     }));
 
-    // generateCourtMatch reads the DB for pending/game counts, so the
-    // just-completed score is already visible.
-    const nextMatch = generateCourtMatch(players, match.session_id, session.season_id, match.court);
+    const nextMatch = await generateCourtMatch(players, match.session_id, session.season_id, match.court);
 
     if (nextMatch) {
-      const { maxRound } = db
-        .prepare('SELECT MAX(round) as maxRound FROM matches WHERE session_id = ?')
-        .get(match.session_id) as { maxRound: number | null };
+      const maxRoundResult = await db.execute({
+        sql: 'SELECT MAX(round) as maxRound FROM matches WHERE session_id = ?',
+        args: [match.session_id],
+      });
+      const maxRound = (maxRoundResult.rows[0] as unknown as { maxRound: number | null }).maxRound;
 
-      db.prepare(
-        `INSERT INTO matches (session_id, round, court, team_a_p1, team_a_p2, team_b_p1, team_b_p2, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`
-      ).run(
-        match.session_id,
-        (maxRound ?? 0) + 1,
-        match.court,
-        nextMatch.teamA[0],
-        nextMatch.teamA[1],
-        nextMatch.teamB[0],
-        nextMatch.teamB[1]
-      );
+      await db.execute({
+        sql: `INSERT INTO matches (session_id, round, court, team_a_p1, team_a_p2, team_b_p1, team_b_p2, status)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')`,
+        args: [
+          match.session_id, (maxRound ?? 0) + 1, match.court,
+          nextMatch.teamA[0], nextMatch.teamA[1], nextMatch.teamB[0], nextMatch.teamB[1],
+        ],
+      });
     }
   }
-  // ─────────────────────────────────────────────────────────────────────────
 
   return NextResponse.json({ ok: true });
 }
 
-/**
- * PUT /api/matches/:id
- * Edit the players in a pending match.
- * Body: { teamA: [p1id, p2id], teamB: [p1id, p2id] }
- */
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   const body = await req.json().catch(() => null);
   if (!body) return NextResponse.json({ error: 'Invalid body' }, { status: 400 });
@@ -114,22 +103,22 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 
   const db = getDb();
 
-  const match = db
-    .prepare('SELECT id, session_id, status FROM matches WHERE id = ?')
-    .get(params.id) as { id: number; session_id: number; status: string } | undefined;
-
+  const matchResult = await db.execute({
+    sql: 'SELECT id, session_id, status FROM matches WHERE id = ?',
+    args: [params.id],
+  });
+  const match = matchResult.rows[0] as unknown as { id: number; session_id: number; status: string } | undefined;
   if (!match) return NextResponse.json({ error: 'Match not found' }, { status: 404 });
   if (match.status !== 'pending') {
     return NextResponse.json({ error: 'Can only edit pending matches' }, { status: 400 });
   }
 
-  // Verify all four players are present in the session
+  const presentResult = await db.execute({
+    sql: 'SELECT player_id FROM attendance WHERE session_id = ? AND present = 1',
+    args: [match.session_id],
+  });
   const presentIds = new Set(
-    (db
-      .prepare(
-        `SELECT player_id FROM attendance WHERE session_id = ? AND present = 1`
-      )
-      .all(match.session_id) as { player_id: number }[]).map((r) => r.player_id)
+    (presentResult.rows as unknown as { player_id: number }[]).map((r) => r.player_id)
   );
 
   const missing = allFour.filter((id) => !presentIds.has(id));
@@ -140,18 +129,18 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
     );
   }
 
-  db.prepare(
-    `UPDATE matches SET team_a_p1 = ?, team_a_p2 = ?, team_b_p1 = ?, team_b_p2 = ? WHERE id = ?`
-  ).run(teamA[0], teamA[1], teamB[0], teamB[1], params.id);
+  await db.execute({
+    sql: 'UPDATE matches SET team_a_p1 = ?, team_a_p2 = ?, team_b_p1 = ?, team_b_p2 = ? WHERE id = ?',
+    args: [teamA[0], teamA[1], teamB[0], teamB[1], params.id],
+  });
 
   return NextResponse.json({ ok: true });
 }
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   const db = getDb();
-  const match = db
-    .prepare(
-      `SELECT m.*,
+  const result = await db.execute({
+    sql: `SELECT m.*,
          pa1.name as team_a_p1_name, pa2.name as team_a_p2_name,
          pb1.name as team_b_p1_name, pb2.name as team_b_p2_name
        FROM matches m
@@ -159,10 +148,11 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
        JOIN players pa2 ON pa2.id = m.team_a_p2
        JOIN players pb1 ON pb1.id = m.team_b_p1
        JOIN players pb2 ON pb2.id = m.team_b_p2
-       WHERE m.id = ?`
-    )
-    .get(params.id);
+       WHERE m.id = ?`,
+    args: [params.id],
+  });
 
+  const match = result.rows[0];
   if (!match) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   return NextResponse.json(match);
 }

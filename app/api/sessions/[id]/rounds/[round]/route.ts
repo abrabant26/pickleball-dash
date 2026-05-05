@@ -9,9 +9,8 @@ export async function GET(
 ) {
   const db = getDb();
 
-  const matches = db
-    .prepare(`
-      SELECT m.*,
+  const matchesResult = await db.execute({
+    sql: `SELECT m.*,
         pa1.name as team_a_p1_name, pa2.name as team_a_p2_name,
         pb1.name as team_b_p1_name, pb2.name as team_b_p2_name
       FROM matches m
@@ -20,17 +19,16 @@ export async function GET(
       JOIN players pb1 ON pb1.id = m.team_b_p1
       JOIN players pb2 ON pb2.id = m.team_b_p2
       WHERE m.session_id = ? AND m.round = ?
-      ORDER BY m.court ASC
-    `)
-    .all(params.id, params.round);
+      ORDER BY m.court ASC`,
+    args: [params.id, params.round],
+  });
 
-  const sitOuts = db
-    .prepare(`
-      SELECT s.player_id, p.name
+  const sitOutsResult = await db.execute({
+    sql: `SELECT s.player_id, p.name
       FROM sit_outs s JOIN players p ON p.id = s.player_id
-      WHERE s.session_id = ? AND s.round = ?
-    `)
-    .all(params.id, params.round) as { player_id: number; name: string }[];
+      WHERE s.session_id = ? AND s.round = ?`,
+    args: [params.id, params.round],
+  });
 
-  return NextResponse.json({ matches, sitOuts });
+  return NextResponse.json({ matches: matchesResult.rows, sitOuts: sitOutsResult.rows });
 }

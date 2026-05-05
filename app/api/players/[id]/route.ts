@@ -14,17 +14,17 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   const { name, active, isSub } = await req.json();
   const db = getDb();
 
-  const updates: string[] = [];
-  const values: (string | number)[] = [];
+  const setClauses: string[] = [];
+  const args: (string | number)[] = [];
 
-  if (name !== undefined) { updates.push('name = ?'); values.push(name.trim()); }
-  if (active !== undefined) { updates.push('active = ?'); values.push(active ? 1 : 0); }
-  if (isSub !== undefined) { updates.push('is_sub = ?'); values.push(isSub ? 1 : 0); }
+  if (name !== undefined) { setClauses.push('name = ?'); args.push(name.trim()); }
+  if (active !== undefined) { setClauses.push('active = ?'); args.push(active ? 1 : 0); }
+  if (isSub !== undefined) { setClauses.push('is_sub = ?'); args.push(isSub ? 1 : 0); }
 
-  if (updates.length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+  if (setClauses.length === 0) return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
 
-  values.push(params.id);
-  db.prepare(`UPDATE players SET ${updates.join(', ')} WHERE id = ?`).run(...values);
+  args.push(params.id);
+  await db.execute({ sql: `UPDATE players SET ${setClauses.join(', ')} WHERE id = ?`, args });
 
   return NextResponse.json({ ok: true });
 }
@@ -33,6 +33,6 @@ export async function DELETE(_req: NextRequest, { params }: { params: { id: stri
   if (!isAuthed()) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
   const db = getDb();
-  db.prepare('UPDATE players SET active = 0 WHERE id = ?').run(params.id);
+  await db.execute({ sql: 'UPDATE players SET active = 0 WHERE id = ?', args: [params.id] });
   return NextResponse.json({ ok: true });
 }

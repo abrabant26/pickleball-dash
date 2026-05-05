@@ -10,16 +10,18 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const db = getDb();
-  const season = db
-    .prepare('SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1')
-    .get() as { id: number } | undefined;
+  const seasonResult = await db.execute({
+    sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+    args: [],
+  });
+  const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
   if (!season) return NextResponse.json([]);
 
-  const sessions = db
-    .prepare('SELECT * FROM sessions WHERE season_id = ? ORDER BY date DESC')
-    .all(season.id);
-
-  return NextResponse.json(sessions);
+  const result = await db.execute({
+    sql: 'SELECT * FROM sessions WHERE season_id = ? ORDER BY date DESC',
+    args: [season.id],
+  });
+  return NextResponse.json(result.rows);
 }
 
 export async function POST(req: NextRequest) {
@@ -28,16 +30,17 @@ export async function POST(req: NextRequest) {
   const { date, numCourts, numRounds } = await req.json();
 
   const db = getDb();
-  const season = db
-    .prepare('SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1')
-    .get() as { id: number } | undefined;
+  const seasonResult = await db.execute({
+    sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+    args: [],
+  });
+  const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
   if (!season) return NextResponse.json({ error: 'No active season' }, { status: 400 });
 
-  const result = db
-    .prepare(
-      'INSERT INTO sessions (season_id, date, status, num_courts, num_rounds) VALUES (?, ?, ?, ?, ?)'
-    )
-    .run(season.id, date ?? new Date().toISOString().split('T')[0], 'pending', numCourts ?? 4, numRounds ?? 99);
+  const result = await db.execute({
+    sql: 'INSERT INTO sessions (season_id, date, status, num_courts, num_rounds) VALUES (?, ?, ?, ?, ?)',
+    args: [season.id, date ?? new Date().toISOString().split('T')[0], 'pending', numCourts ?? 4, numRounds ?? 99],
+  });
 
-  return NextResponse.json({ id: result.lastInsertRowid });
+  return NextResponse.json({ id: Number(result.lastInsertRowid) });
 }

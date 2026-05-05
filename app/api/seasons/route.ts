@@ -10,8 +10,8 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const db = getDb();
-  const seasons = db.prepare('SELECT * FROM seasons ORDER BY id DESC').all();
-  return NextResponse.json(seasons);
+  const result = await db.execute({ sql: 'SELECT * FROM seasons ORDER BY id DESC', args: [] });
+  return NextResponse.json(result.rows);
 }
 
 export async function POST(req: NextRequest) {
@@ -21,10 +21,11 @@ export async function POST(req: NextRequest) {
   if (!name?.trim()) return NextResponse.json({ error: 'Name required' }, { status: 400 });
 
   const db = getDb();
-  db.prepare('UPDATE seasons SET active = 0').run();
-  const result = db
-    .prepare('INSERT INTO seasons (name, start_date, active) VALUES (?, ?, 1)')
-    .run(name.trim(), startDate ?? new Date().toISOString().split('T')[0]);
+  await db.execute({ sql: 'UPDATE seasons SET active = 0', args: [] });
+  const result = await db.execute({
+    sql: 'INSERT INTO seasons (name, start_date, active) VALUES (?, ?, 1)',
+    args: [name.trim(), startDate ?? new Date().toISOString().split('T')[0]],
+  });
 
-  return NextResponse.json({ id: result.lastInsertRowid });
+  return NextResponse.json({ id: Number(result.lastInsertRowid) });
 }
