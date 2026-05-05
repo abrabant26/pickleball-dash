@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+
+# Next.js
+.next/
+out/
+
+# environment variables
+.env
+.env.local
+.env.*.local
+
+# database (keep out of git — deploy separately)
+data/rally.db
+data/rally.db-shm
+data/rally.db-wal
+rally.db
+
+# build artifacts
+tsconfig.tsbuildinfo
+
+# OS
+.DS_Store
+
+# Dropbox
+.fuse_hidden*
+
+# Claude Code local settings
+.claude/settings.local.json
+
+# Personal calendar files
+*.ics
