@@ -1,19 +1,33 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
 import { buildLeaderboard } from '@/lib/scoring';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const seasonIdParam = searchParams.get('seasonId');
+
   const db = getDb();
-  const seasonResult = await db.execute({
-    sql: 'SELECT id, name FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
-    args: [],
-  });
-  const season = seasonResult.rows[0] as unknown as { id: number; name: string } | undefined;
+
+  let season: { id: number; name: string; active: number } | undefined;
+
+  if (seasonIdParam) {
+    const result = await db.execute({
+      sql: 'SELECT id, name, active FROM seasons WHERE id = ?',
+      args: [Number(seasonIdParam)],
+    });
+    season = result.rows[0] as unknown as typeof season;
+  } else {
+    const result = await db.execute({
+      sql: 'SELECT id, name, active FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+      args: [],
+    });
+    season = result.rows[0] as unknown as typeof season;
+  }
 
   if (!season) {
-    return NextResponse.json({ sessions: [], rows: [], seasonName: null });
+    return NextResponse.json({ sessions: [], rows: [], seasonName: null, seasonId: null, isActive: false });
   }
 
   const sessionsResult = await db.execute({
@@ -24,5 +38,11 @@ export async function GET() {
 
   const rows = await buildLeaderboard(season.id);
 
-  return NextResponse.json({ sessions, rows, seasonName: season.name });
+  return NextResponse.json({
+    sessions,
+    rows,
+    seasonName: season.name,
+    seasonId: season.id,
+    isActive: Boolean(season.active),
+  });
 }

@@ -1,6 +1,13 @@
 'use client';
 
 import { useEffect, useState, useCallback } from 'react';
+import { ChevronDown } from 'lucide-react';
+
+interface Season {
+  id: number;
+  name: string;
+  active: number;
+}
 
 interface Session {
   id: number;
@@ -19,6 +26,8 @@ interface LeaderboardData {
   sessions: Session[];
   rows: LeaderboardRow[];
   seasonName: string | null;
+  seasonId: number | null;
+  isActive: boolean;
 }
 
 function formatDate(dateStr: string) {
@@ -27,13 +36,27 @@ function formatDate(dateStr: string) {
 }
 
 export default function LeaderboardPage() {
+  const [seasons, setSeasons] = useState<Season[]>([]);
+  const [selectedSeasonId, setSelectedSeasonId] = useState<number | null>(null);
   const [data, setData] = useState<LeaderboardData | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchData = useCallback(async () => {
+  useEffect(() => {
+    fetch('/api/seasons')
+      .then((r) => r.json())
+      .then((rows: Season[]) => {
+        setSeasons(rows);
+        const active = rows.find((s) => s.active === 1);
+        if (active) setSelectedSeasonId(active.id);
+      });
+  }, []);
+
+  const fetchData = useCallback(async (seasonId: number | null) => {
+    if (seasonId === null) return;
     try {
-      const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+      const url = `/api/leaderboard?seasonId=${seasonId}`;
+      const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('Failed to load');
       const json = await res.json();
       setData(json);
@@ -45,16 +68,21 @@ export default function LeaderboardPage() {
   }, []);
 
   useEffect(() => {
-    fetchData();
-    const interval = setInterval(fetchData, 5000);
+    if (selectedSeasonId === null) return;
+    fetchData(selectedSeasonId);
+
+    const activeSeason = seasons.find((s) => s.id === selectedSeasonId);
+    if (!activeSeason?.active) return;
+
+    const interval = setInterval(() => fetchData(selectedSeasonId), 5000);
     return () => clearInterval(interval);
-  }, [fetchData]);
+  }, [selectedSeasonId, fetchData, seasons]);
 
   if (error) {
     return (
       <div className="min-h-screen flex items-center justify-center text-rally-teal/50">
         {error} —{' '}
-        <button onClick={fetchData} className="underline ml-2 hover:text-rally-teal">
+        <button onClick={() => fetchData(selectedSeasonId)} className="underline ml-2 hover:text-rally-teal">
           Retry
         </button>
       </div>
@@ -69,24 +97,50 @@ export default function LeaderboardPage() {
     );
   }
 
-  const { sessions, rows, seasonName } = data;
+  const { sessions, rows, seasonName, isActive } = data;
   const half = Math.ceil(rows.length / 2);
 
   return (
     <div className="min-h-screen bg-rally-cream">
-      {/* Hero header — sage green, like the Rally site */}
+      {/* Hero header */}
       <div className="bg-rally-sage px-6 py-10 md:py-14">
         <div className="max-w-5xl mx-auto">
           <p className="font-sans font-bold tracking-[0.25em] uppercase text-rally-teal text-sm mb-3">
             RALLY
           </p>
-          <h1 className="font-serif text-4xl md:text-5xl text-rally-teal leading-tight">
-            {seasonName ?? 'Leaderboard'}
-          </h1>
+          <div className="flex flex-wrap items-end gap-4">
+            <h1 className="font-serif text-4xl md:text-5xl text-rally-teal leading-tight">
+              {seasonName ?? 'Leaderboard'}
+            </h1>
+            {seasons.length > 1 && (
+              <div className="relative mb-1">
+                <select
+                  value={selectedSeasonId ?? ''}
+                  onChange={(e) => setSelectedSeasonId(Number(e.target.value))}
+                  className="appearance-none bg-rally-teal/10 hover:bg-rally-teal/20 border border-rally-teal/20 text-rally-teal text-sm font-sans font-medium rounded-lg pl-3 pr-8 py-1.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-rally-teal/20 transition-colors"
+                >
+                  {seasons.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}{s.active ? ' (current)' : ''}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-rally-teal/50" />
+              </div>
+            )}
+          </div>
           <p className="text-rally-teal/60 text-sm mt-2 font-sans">
-            Week {sessions.length} standings
-            {sessions.length > 0 && (
-              <> · through {formatDate(sessions[sessions.length - 1].date)}</>
+            {isActive ? (
+              <>
+                Week {sessions.length} standings
+                {sessions.length > 0 && (
+                  <> · through {formatDate(sessions[sessions.length - 1].date)}</>
+                )}
+              </>
+            ) : (
+              <>
+                Final standings · {sessions.length} {sessions.length === 1 ? 'week' : 'weeks'}
+              </>
             )}
           </p>
         </div>
@@ -201,7 +255,7 @@ export default function LeaderboardPage() {
         </div>
 
         <div className="mt-5 text-center text-xs text-rally-teal/25 font-sans">
-          Auto-refreshes every 5 seconds ·{' '}
+          {isActive ? 'Auto-refreshes every 5 seconds · ' : 'Past season · '}
           <a href="/organizer/dashboard" className="hover:text-rally-teal/50 transition-colors">
             Organizer →
           </a>
