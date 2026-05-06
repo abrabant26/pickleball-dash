@@ -48,6 +48,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(false);
   const [seasonLoading, setSeasonLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const router = useRouter();
 
   useEffect(() => {
@@ -71,11 +72,11 @@ export default function DashboardPage() {
   const isViewingActiveSeason = Boolean(selectedSeason?.active);
 
   async function deleteSession(id: number) {
-    if (!confirm('Delete this session and all its data?')) return;
     setDeletingId(id);
     await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
     setSessions((prev) => prev.filter((s) => s.id !== id));
     setDeletingId(null);
+    setConfirmDeleteId(null);
   }
 
   async function createSession() {
@@ -270,6 +271,9 @@ export default function DashboardPage() {
             highlight
             onDelete={isViewingActiveSeason ? deleteSession : undefined}
             deleting={deletingId === (activeSess ?? pendingSess)!.id}
+            confirming={confirmDeleteId === (activeSess ?? pendingSess)!.id}
+            onConfirmRequest={isViewingActiveSeason ? setConfirmDeleteId : undefined}
+            onCancelDelete={() => setConfirmDeleteId(null)}
           />
         </div>
       )}
@@ -288,6 +292,9 @@ export default function DashboardPage() {
                 router={router}
                 onDelete={isViewingActiveSeason ? deleteSession : undefined}
                 deleting={deletingId === s.id}
+                confirming={confirmDeleteId === s.id}
+                onConfirmRequest={isViewingActiveSeason ? setConfirmDeleteId : undefined}
+                onCancelDelete={() => setConfirmDeleteId(null)}
               />
             ))}
           </div>
@@ -313,13 +320,47 @@ function SessionCard({
   highlight,
   onDelete,
   deleting,
+  confirming,
+  onConfirmRequest,
+  onCancelDelete,
 }: {
   session: Session;
   router: ReturnType<typeof useRouter>;
   highlight?: boolean;
   onDelete?: (id: number) => void;
   deleting: boolean;
+  confirming: boolean;
+  onConfirmRequest?: (id: number) => void;
+  onCancelDelete?: () => void;
 }) {
+  if (confirming) {
+    return (
+      <div className={[
+        'w-full flex items-center justify-between px-4 py-3 rounded-xl border',
+        highlight ? 'bg-rally-sage/20 border-rally-sage' : 'bg-white border-rally-teal/10',
+      ].join(' ')}>
+        <span className="text-sm text-rally-teal/70 font-sans">
+          Delete <strong className="text-rally-teal">{formatDate(session.date)}</strong>? This cannot be undone.
+        </span>
+        <div className="flex items-center gap-2 ml-4 shrink-0">
+          <button
+            onClick={() => onDelete?.(session.id)}
+            disabled={deleting}
+            className="bg-red-500 hover:bg-red-600 disabled:bg-red-300 text-white px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+          >
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+          <button
+            onClick={onCancelDelete}
+            className="text-rally-teal/50 hover:text-rally-teal px-3 py-1.5 rounded-lg text-xs transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={[
@@ -342,11 +383,10 @@ function SessionCard({
         </div>
       </button>
       <div className="flex items-center gap-2">
-        {onDelete && (
+        {onConfirmRequest && (
           <button
-            onClick={(e) => { e.stopPropagation(); onDelete(session.id); }}
-            disabled={deleting}
-            className="p-1.5 text-rally-teal/20 hover:text-red-400 transition-colors disabled:opacity-40"
+            onClick={(e) => { e.stopPropagation(); onConfirmRequest(session.id); }}
+            className="p-1.5 text-rally-teal/20 hover:text-red-400 transition-colors"
             title="Delete session"
           >
             <Trash2 className="w-4 h-4" />
