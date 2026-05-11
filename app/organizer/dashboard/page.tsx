@@ -73,8 +73,10 @@ export default function DashboardPage() {
 
   async function deleteSession(id: number) {
     setDeletingId(id);
-    await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
-    setSessions((prev) => prev.filter((s) => s.id !== id));
+    const res = await fetch(`/api/sessions/${id}`, { method: 'DELETE' });
+    if (res.ok) {
+      setSessions((prev) => prev.filter((s) => s.id !== id));
+    }
     setDeletingId(null);
     setConfirmDeleteId(null);
   }
@@ -109,6 +111,8 @@ export default function DashboardPage() {
     setSeasons(updated);
     setSelectedSeasonId(id);
     setSessions([]);
+    // Invalidate router cache so players/leaderboard pages re-fetch for the new season
+    router.refresh();
   }
 
   const activeSess    = sessions.find((s) => s.status === 'active');
