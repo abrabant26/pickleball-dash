@@ -8,18 +8,29 @@ function isAuthed() {
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const { searchParams } = new URL(req.url);
+  const seasonIdParam = searchParams.get('seasonId');
+
   const db = getDb();
-  const seasonResult = await db.execute({
-    sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
-    args: [],
-  });
-  const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
-  if (!season) return NextResponse.json([]);
+
+  let seasonId: number;
+
+  if (seasonIdParam) {
+    seasonId = Number(seasonIdParam);
+  } else {
+    const seasonResult = await db.execute({
+      sql: 'SELECT id FROM seasons WHERE active = 1 ORDER BY id DESC LIMIT 1',
+      args: [],
+    });
+    const season = seasonResult.rows[0] as unknown as { id: number } | undefined;
+    if (!season) return NextResponse.json([]);
+    seasonId = season.id;
+  }
 
   const result = await db.execute({
     sql: 'SELECT * FROM players WHERE season_id = ? ORDER BY name ASC',
-    args: [season.id],
+    args: [seasonId],
   });
   return NextResponse.json(result.rows);
 }
